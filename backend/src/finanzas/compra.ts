@@ -28,7 +28,7 @@ export const sumarDias = (f: Fecha, dias: number): Fecha => {
  * Método francés vencido con cuotas de gracia totales al inicio.
  * - Cuotas 1..g (gracia): no se paga; interés = saldo × tasa del período, que se suma al saldo
  *   (saldo final = saldo inicial + interés) y pasa a ser el saldo inicial de la cuota siguiente.
- * - Cuotas g+1..n: cuota constante sobre el saldo capitalizado; la última absorbe el redondeo.
+ * - Cuotas g+1..n: cuota constante sobre el saldo capitalizado; todas valen igual (el redondeo queda en el interés de la última).
  * Vencimiento de la cuota k: k períodos después de la compra (mensual: mismo día de cada mes;
  * otro período: k × días del período en base 30/360).
  */
@@ -54,17 +54,35 @@ export const cronogramaConGracia = (
   }
   const Cg = saldo; // capital financiado = capital + intereses capitalizados
   const m = n - cuotasGracia;
-  const R = tem.gt(0) ? red2(Cg.times(tem).div(dec(1).minus(dec(1).plus(tem).pow(-m)))) : red2(Cg.div(m));
+  const R = cuotaIgual(Cg, tem, m);
   for (let k = cuotasGracia + 1; k <= n; k++) {
-    const interes = red2(saldo.times(tem));
     const ultima = k === n;
+    // Todas las cuotas valen exactamente R. En la última, el redondeo a centavos queda en el interés (R − saldo).
+    const interes = ultima ? R.minus(saldo) : red2(saldo.times(tem));
     const amortizacion = ultima ? saldo : R.minus(interes);
-    const monto = ultima ? amortizacion.plus(interes) : R;
     const saldoFinal = saldo.minus(amortizacion);
-    cuotas.push({ numero: k, vencimiento: venc(k), saldoInicial: saldo, interes, amortizacion, monto, saldoFinal, gracia: false });
+    cuotas.push({ numero: k, vencimiento: venc(k), saldoInicial: saldo, interes, amortizacion, monto: R, saldoFinal, gracia: false });
     saldo = saldoFinal;
   }
   return { capitalFinanciado: Cg, cuotaRegular: R, cuotas };
+};
+
+/**
+ * Cuota única en centavos del método francés: la menor que cancela la deuda con m cuotas iguales, es decir,
+ * tras m−1 cuotas el saldo más su interés cabe en una cuota. Así todas las cuotas son idénticas y la última
+ * solo ajusta unos centavos de interés por el redondeo.
+ */
+const cuotaIgual = (Cg: Dec, tem: Dec, m: number): Dec => {
+  const exacta = tem.gt(0) ? Cg.times(tem).div(dec(1).minus(dec(1).plus(tem).pow(-m))) : Cg.div(m);
+  const cierra = (R: Dec) => {
+    let s = Cg;
+    for (let k = 1; k < m; k++) s = s.minus(R.minus(red2(s.times(tem))));
+    return s.plus(red2(s.times(tem))).lte(R);
+  };
+  let R = red2(exacta).minus('0.02');
+  if (R.lte(0)) R = dec('0.01');
+  for (let i = 0; i < 2000 && !cierra(R); i++) R = R.plus('0.01');
+  return R;
 };
 
 export interface EntradaCronograma {
@@ -74,8 +92,8 @@ export interface EntradaCronograma {
   periodoTasa: Periodo;
   fecha: Fecha;
   nCuotas: number;
-  /** Período de las cuotas y de la tasa efectiva aplicada (por defecto MENSUAL = TEM). */
-  periodoCuota?: Periodo;
+  /** Días entre cuotas y de la tasa efectiva aplicada (por defecto 30 = TEM). */
+  diasCuota?: number;
   /** Cuotas de gracia al inicio (0 = sin gracia). Cuentan dentro de `nCuotas`. */
   cuotasGracia?: number;
 }
@@ -83,7 +101,7 @@ export interface EntradaCronograma {
 export const calcularCronograma = (e: EntradaCronograma) => {
   const p = PERIODOS[e.periodoTasa];
   const C = red2(e.capital);
-  const diasCuota = PERIODOS[e.periodoCuota ?? 'MENSUAL'];
+  const diasCuota = e.diasCuota ?? 30;
   const tem = tasaPeriodo(e.tasaInteres, p, diasCuota);
   const tea = tasaPeriodo(e.tasaInteres, p, 360);
   const cuotasGracia = e.cuotasGracia ?? 0;
@@ -109,7 +127,7 @@ export interface EntradaCompra {
   fecha: Fecha;
   items: { cantidad: Decimal.Value; precioContado: Decimal.Value }[];
   nCuotas: number;
-  periodoCuota?: Periodo;
+  diasCuota?: number;
   cuotasGracia?: number;
 }
 
@@ -124,7 +142,7 @@ export const calcularCompra = (e: EntradaCompra) => {
       periodoTasa: e.cliente.periodoTasa,
       fecha: e.fecha,
       nCuotas: e.nCuotas,
-      periodoCuota: e.periodoCuota,
+      diasCuota: e.diasCuota,
       cuotasGracia: e.cuotasGracia,
     }),
   };

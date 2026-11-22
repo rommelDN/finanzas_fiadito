@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { OmitType, PartialType } from '@nestjs/mapped-types';
-import { EstadoActivo, Periodo } from '@prisma/client';
+import { EstadoActivo } from '@prisma/client';
 import {
   Equals,
   IsBoolean,
@@ -15,22 +15,12 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { CurrentUser, Roles, SinBitacora, UsuarioActual } from '../common/decorators';
+import { CurrentUser, Roles, UsuarioActual } from '../common/decorators';
 import { ParseBigIntPipe } from '../common/parse-bigint.pipe';
 import { LIMITE_MAXIMO_CREDITO, MAX_CUOTAS } from '../parametros/parametros.service';
 import { ClientesService } from './clientes.service';
 
-class TasasDto {
-  @IsNumber({ maxDecimalPlaces: 7 }) @Min(0.0000001) @Max(100000)
-  tasaInteres: number;
-  @IsEnum(Periodo) periodoTasa: Periodo;
-
-  @IsNumber({ maxDecimalPlaces: 7 }) @Min(0) @Max(100000)
-  tasaMora: number;
-  @IsEnum(Periodo) periodoTasaMora: Periodo;
-}
-
-class CrearClienteDto extends TasasDto {
+class CrearClienteDto {
   @Matches(/^\d{8}$/, { message: 'El DNI tiene 8 dígitos' }) dni: string;
   @IsString() @IsNotEmpty() @MaxLength(80) nombres: string;
   @IsString() @IsNotEmpty() @MaxLength(80) apellidos: string;
@@ -55,14 +45,6 @@ class ActualizarClienteDto extends PartialType(OmitType(CrearClienteDto, ['dni']
 @Roles('ADMIN_NEGOCIO')
 export class ClientesController {
   constructor(private readonly svc: ClientesService) {}
-
-  /** Panel "Lo que calcula la app": p, TEM, TEA y validación contra los topes (no guarda nada). */
-  @Post('calcular')
-  @HttpCode(200)
-  @SinBitacora()
-  calcular(@Body() dto: TasasDto) {
-    return this.svc.previsualizar(dto);
-  }
 
   @Get()
   listar(@CurrentUser() u: UsuarioActual, @Query('estado') estado?: string, @Query('q') q?: string) {

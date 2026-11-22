@@ -27,10 +27,10 @@ import {
 } from 'class-validator';
 import { CurrentUser, Roles, SinBitacora, UsuarioActual } from '../common/decorators';
 import { ParseBigIntPipe } from '../common/parse-bigint.pipe';
-import { MAX_CUOTAS, MAX_CUOTAS_GRACIA, MIN_CUOTAS } from '../parametros/parametros.service';
+import { DIAS_CUOTA, MAX_CUOTAS, MAX_CUOTAS_GRACIA, MIN_CUOTAS } from '../parametros/parametros.service';
 import { ComprasService, EntradaCompraDto } from './compras.service';
 
-const PERIODOS_CUOTA = ['DIARIA', 'QUINCENAL', 'MENSUAL', 'BIMESTRAL', 'TRIMESTRAL', 'CUATRIMESTRAL', 'SEMESTRAL', 'ANUAL'];
+
 
 class ItemCompraDto {
   @IsString() @IsNotEmpty() @MaxLength(20)
@@ -54,11 +54,11 @@ class CompraDto {
   @IsInt() @Min(MIN_CUOTAS) @Max(MAX_CUOTAS)
   nCuotas: number;
 
-  /** Período de las cuotas y de la tasa efectiva: DIARIA (TED), QUINCENAL (TEQ), MENSUAL (TEM), BIMESTRAL (TEB), TRIMESTRAL (TET), CUATRIMESTRAL (TEC), SEMESTRAL (TES), ANUAL (TEA). */
-  @IsOptional() @IsIn(PERIODOS_CUOTA)
-  periodoCuota?: string;
+  /** Días entre cuotas: 7, 14, 21 o 30. La tasa diaria se lleva a ese plazo. */
+  @IsOptional() @IsInt() @IsIn(DIAS_CUOTA as unknown as number[])
+  diasCuota?: number;
 
-  /** Cuotas de gracia al inicio (no se paga, el interés se capitaliza). Cuentan dentro de las 8. */
+  /** Cuotas de gracia al inicio (no se paga, el interés se capitaliza). Cuentan dentro del total de cuotas. */
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CUOTAS_GRACIA)
   cuotasGracia?: number;
 }

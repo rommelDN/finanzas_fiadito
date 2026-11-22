@@ -1,8 +1,8 @@
 import { INestApplication } from '@nestjs/common';
-import { CR1, cuerpoCompra, db, fijarLimites, idsClientes, iniciarApp, limpiarCompras } from './helpers';
+import { CR1, cuerpoCompra, db, fijarLimites, fijarTasas, idsClientes, iniciarApp, limpiarCompras } from './helpers';
 
 // Requiere MySQL con el seed aplicado. Cronograma francés con cuotas de gracia (interés capitalizado), mora y pago por cuota.
-// CR1 (Rosa, S/ 131.30, 3 cuotas mensuales, TEM 3.0225 %): sin gracia 46.44 / 46.44 / 46.43; con 1 cuota de gracia 0 / 70.72 / 70.71.
+// CR1 (Rosa, S/ 131.30, 3 cuotas mensuales, TEM 3.0225 %): sin gracia 46.44 / 46.44 / 46.44; con 1 cuota de gracia 0 / 70.72 / 70.72.
 describe('Cronograma de pagos (e2e)', () => {
   let app: INestApplication;
   let t: Awaited<ReturnType<typeof iniciarApp>>;
@@ -30,12 +30,14 @@ describe('Cronograma de pagos (e2e)', () => {
     ids = await idsClientes();
     await limpiarCompras();
     await fijarLimites('seccion8');
+    await fijarTasas('seccion8');
     await registrar('cr1', 'rosa', '2026-09-15T10:30', CR1, 3);
   });
 
   afterAll(async () => {
     await limpiarCompras();
     await fijarLimites('seed');
+    await fijarTasas('seed');
     await app.close();
     await db.$disconnect();
   });
@@ -44,11 +46,11 @@ describe('Cronograma de pagos (e2e)', () => {
     it('muestra la tabla de CR1 sin gracia, con cuota regular y próxima cuota', async () => {
       const r = await cron('cr1').expect(200);
       expect(r.body).toMatchObject({ vistaPrevia: false, editable: true, motivoNoEditable: null });
-      expect(r.body.resumen).toMatchObject({ cuotasGracia: 0, capitalFinanciado: '131.30', cuotaRegular: '46.44', interesGracia: '0.00', totalIntereses: '8.01', totalProgramado: '139.31' });
+      expect(r.body.resumen).toMatchObject({ cuotasGracia: 0, capitalFinanciado: '131.30', cuotaRegular: '46.44', interesGracia: '0.00', totalIntereses: '8.02', totalProgramado: '139.32' });
       expect(r.body.cuotas.map((c: any) => [c.numero, c.fechaVencimiento, c.interes, c.amortizacion, c.montoCuota, c.saldoFinal, c.estado])).toEqual([
         [1, '2026-10-15', '3.97', '42.47', '46.44', '88.83', 'PENDIENTE'],
         [2, '2026-11-15', '2.68', '43.76', '46.44', '45.07', 'PENDIENTE'],
-        [3, '2026-12-15', '1.36', '45.07', '46.43', '0.00', 'PENDIENTE'],
+        [3, '2026-12-15', '1.37', '45.07', '46.44', '0.00', 'PENDIENTE'],
       ]);
       expect(r.body.proxima).toMatchObject({ numero: 1, fechaVencimiento: '2026-10-15', montoCuota: '46.44' });
     });
@@ -56,11 +58,11 @@ describe('Cronograma de pagos (e2e)', () => {
     it('con 1 cuota de gracia devuelve una vista previa: el interés se suma al saldo y pasa a ser el saldo inicial siguiente', async () => {
       const r = await cron('cr1', '?cuotasGracia=1').expect(200);
       expect(r.body.vistaPrevia).toBe(true);
-      expect(r.body.resumen).toMatchObject({ cuotasGracia: 1, interesGracia: '3.97', capitalFinanciado: '135.27', cuotaRegular: '70.72', totalIntereses: '10.13' });
+      expect(r.body.resumen).toMatchObject({ cuotasGracia: 1, interesGracia: '3.97', capitalFinanciado: '135.27', cuotaRegular: '70.72', totalIntereses: '10.14' });
       expect(r.body.cuotas.map((c: any) => [c.numero, c.estado, c.saldoInicial, c.interes, c.amortizacion, c.montoCuota, c.saldoFinal])).toEqual([
         [1, 'GRACIA', '131.30', '3.97', '0.00', '0.00', '135.27'],
         [2, 'PENDIENTE', '135.27', '4.09', '66.63', '70.72', '68.64'],
-        [3, 'PENDIENTE', '68.64', '2.07', '68.64', '70.71', '0.00'],
+        [3, 'PENDIENTE', '68.64', '2.08', '68.64', '70.72', '0.00'],
       ]);
       expect((await db.compra.findUniqueOrThrow({ where: { id: BigInt(compras.cr1) } })).cuotasGracia).toBe(0);
     });
@@ -149,10 +151,10 @@ describe('Cronograma de pagos (e2e)', () => {
     });
 
     it('al pagar la última cuota la compra queda CANCELADA y no admite más pagos', async () => {
-      const r = await pagar('cr1', { numeroCuota: 3, medioPago: 'EFECTIVO', montoPagado: 46.43, diasMora: 0 }).expect(201);
+      const r = await pagar('cr1', { numeroCuota: 3, medioPago: 'EFECTIVO', montoPagado: 46.44, diasMora: 0 }).expect(201);
       expect(r.body.compra.estado).toBe('CANCELADA');
       expect(r.body.proxima).toBeNull();
-      const otra = await pagar('cr1', { numeroCuota: 3, medioPago: 'EFECTIVO', montoPagado: 46.43, diasMora: 0 }).expect(409);
+      const otra = await pagar('cr1', { numeroCuota: 3, medioPago: 'EFECTIVO', montoPagado: 46.44, diasMora: 0 }).expect(409);
       expect(JSON.stringify(otra.body.message)).toMatch(/no tiene cuotas pendientes/);
       await pago('cr1').expect(409);
       expect((await credito('rosa')).deudaPendiente).toBe('0.00');
@@ -171,7 +173,7 @@ describe('Cronograma de pagos (e2e)', () => {
       await pagar('cg', { numeroCuota: 1, medioPago: 'EFECTIVO', montoPagado: 0.01, diasMora: 0 }).expect(409);
       expect((await pago('cg', 0).expect(200)).body).toMatchObject({ numero: 2, totalPagar: '70.72' });
       await pagar('cg', { numeroCuota: 2, medioPago: 'EFECTIVO', montoPagado: 70.72, diasMora: 0 }).expect(201);
-      const fin = await pagar('cg', { numeroCuota: 3, medioPago: 'EFECTIVO', montoPagado: 70.71, diasMora: 0 }).expect(201);
+      const fin = await pagar('cg', { numeroCuota: 3, medioPago: 'EFECTIVO', montoPagado: 70.72, diasMora: 0 }).expect(201);
       expect(fin.body.compra.estado).toBe('CANCELADA');
       expect(fin.body.cuotas.map((q: any) => q.estado)).toEqual(['GRACIA', 'PAGADA', 'PAGADA']);
       expect((await credito('rosa')).deudaPendiente).toBe('0.00'); // 135.27 financiados − 66.63 − 68.64

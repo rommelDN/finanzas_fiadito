@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { EstadoTienda } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsEnum, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { CurrentUser, Roles, UsuarioActual } from '../common/decorators';
 import { ParseBigIntPipe } from '../common/parse-bigint.pipe';
 import { TiendasService } from './tiendas.service';
@@ -35,6 +35,8 @@ class ActualizarMiTiendaDto {
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100) nombreComercial?: string;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) giroNegocio?: string;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(200) direccion?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 7 }) @Min(0.0000001) @Max(1000) teaInteres?: number;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 7 }) @Min(0.0000001) @Max(1000) teaMora?: number;
 }
 
 class ActualizarTiendaDto extends ActualizarMiTiendaDto {

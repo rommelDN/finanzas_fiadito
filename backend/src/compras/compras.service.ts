@@ -2,8 +2,8 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Periodo, Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { PrismaService } from '../common/prisma.service';
-import { MAX_CUOTAS, MAX_CUOTAS_GRACIA, MIN_CUOTAS } from '../parametros/parametros.service';
-import { Fecha, calcularCompra, dec, fechaISO, maxCuotasPermitidas, parseISO } from '../finanzas';
+import { DIAS_CUOTA, MAX_CUOTAS_GRACIA, MIN_CUOTAS, PLAZO_MAX_DIAS, maxCuotasPorPlazo } from '../parametros/parametros.service';
+import { Fecha, calcularCompra, dec, fechaISO, parseISO } from '../finanzas';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -13,7 +13,7 @@ export interface EntradaCompraDto {
   fechaHora?: string;
   items: { codigoProducto: string; cantidad: number }[];
   nCuotas: number;
-  periodoCuota?: string;
+  diasCuota?: number;
   cuotasGracia?: number;
 }
 
@@ -56,7 +56,7 @@ export class ComprasService {
     const tienda = await db.tienda.findUnique({ where: { id: tiendaId } });
     if (tienda?.estado !== 'ACTIVA') errores.push('La tienda está dada de baja: no se permiten compras nuevas');
 
-    const periodoCuota = (d.periodoCuota ?? 'MENSUAL') as Periodo;
+    const diasCuota = d.diasCuota ?? 30;
     const cuotasGracia = d.cuotasGracia ?? 0;
     const graciaValida = Number.isInteger(cuotasGracia) && cuotasGracia >= 0 && cuotasGracia <= MAX_CUOTAS_GRACIA && cuotasGracia < Math.max(d.nCuotas, 1);
     if (!graciaValida) errores.push(`Las cuotas de gracia deben ser un entero entre 0 y ${Math.min(MAX_CUOTAS_GRACIA, Math.max(d.nCuotas, 1) - 1)}`);
@@ -79,15 +79,11 @@ export class ComprasService {
     }
     const completos = codigos.every((c) => porCodigo.has(c));
 
-    // Número fijo de cuotas (por defecto exactamente 8). Los topes por cliente/producto solo rigen si el rango permite elegir.
-    const rangoFijo = MIN_CUOTAS === MAX_CUOTAS;
-    const maxCuotas = rangoFijo
-      ? MAX_CUOTAS
-      : Math.min(MAX_CUOTAS, maxCuotasPermitidas(cliente.maxCuotas, productos.map((p) => p.maxCuotasProducto)));
-    if (rangoFijo) {
-      if (d.nCuotas !== MAX_CUOTAS) errores.push(`El crédito se otorga en exactamente ${MAX_CUOTAS} cuotas`);
-    } else if (d.nCuotas < MIN_CUOTAS || d.nCuotas > maxCuotas) {
-      errores.push(`El número de cuotas debe estar entre ${MIN_CUOTAS} y ${maxCuotas} (límite del cliente y de los productos)`);
+    // Plan de pagos: días entre cuotas (7, 14, 21 o 30) y las cuotas que se necesiten, sin pasar de 120 días en total.
+    if (!(DIAS_CUOTA as readonly number[]).includes(diasCuota)) errores.push(`Los días entre cuotas deben ser ${DIAS_CUOTA.join(', ')}`);
+    const maxCuotas = maxCuotasPorPlazo((DIAS_CUOTA as readonly number[]).includes(diasCuota) ? diasCuota : 30);
+    if (!Number.isInteger(d.nCuotas) || d.nCuotas < MIN_CUOTAS || d.nCuotas > maxCuotas) {
+      errores.push(`Con cuotas cada ${diasCuota} días el plan admite de ${MIN_CUOTAS} a ${maxCuotas} cuotas (plazo máximo ${PLAZO_MAX_DIAS} días)`);
     }
 
     const deuda = await deudaPendiente(db, cliente.id);
@@ -97,7 +93,7 @@ export class ComprasService {
       cliente: { id: cliente.id, nombre: `${cliente.nombres} ${cliente.apellidos}` },
       fechaHora,
       nCuotas: d.nCuotas,
-      periodoCuota,
+      diasCuota,
       maxCuotasPermitidas: maxCuotas,
       limiteCredito: m2(dec(cliente.limiteCredito.toString())),
       deudaPendiente: m2(deuda),
@@ -109,15 +105,20 @@ export class ComprasService {
     const fecha = parseISO(fechaHora);
     const calculo = calcularCompra({
       cliente: {
-        tasaInteres: cliente.tasaInteres.toString(),
-        periodoTasa: cliente.periodoTasa,
+        tasaInteres: tienda!.teaInteres.toString(),
+        periodoTasa: 'ANUAL' as Periodo,
       },
       fecha,
       items: d.items.map((i) => ({ cantidad: i.cantidad, precioContado: porCodigo.get(i.codigoProducto)!.precioContado.toString() })),
       nCuotas: Math.max(d.nCuotas, 1),
       cuotasGracia: graciaValida ? cuotasGracia : 0,
-      periodoCuota,
+      diasCuota,
     });
+
+    // Con montos muy pequeños y muchas cuotas, una cuota en centavos exactos ya no alcanza a amortizar capital.
+    if (calculo.cuotas.some((q) => !q.gracia && q.amortizacion.lte(0))) {
+      errores.push(`El monto (${m2(calculo.capitalInicial)}) es muy pequeño para ${d.nCuotas} cuotas: cada cuota quedaría casi solo de interés. Reduce el número de cuotas`);
+    }
 
     if (calculo.capitalFinanciado.gt(disponibleAntes)) {
       errores.push(
@@ -187,7 +188,7 @@ export class ComprasService {
           fechaHora: new Date(`${ev.fechaHora.slice(0, 10)}T${ev.fechaHora.slice(11, 16)}:00Z`),
           capitalInicial: m2(c.capitalInicial),
           nCuotas: d.nCuotas,
-          periodoCuota: (d.periodoCuota ?? 'MENSUAL') as Periodo,
+          diasCuota: d.diasCuota ?? 30,
           cuotasGracia: c.cuotasGracia,
           interesGracia: m2(c.interesGracia),
           capitalFinanciado: m2(c.capitalFinanciado),

@@ -1,5 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import { db, iniciarApp } from './helpers';
+import { db, iniciarApp, fijarTasas } from './helpers';
 
 // Requiere MySQL con el seed aplicado.
 const PNG = Buffer.from(
@@ -19,7 +19,6 @@ describe('Tiendas, productos, clientes y parámetros (e2e)', () => {
 
   const clienteValido = (dni: string, extra: object = {}) => ({
     dni, nombres: 'Prueba', apellidos: 'E2E',
-    tasaInteres: 6.1363551, periodoTasa: 'BIMESTRAL', tasaMora: 6.1208, periodoTasaMora: 'SEMESTRAL',
     limiteCredito: 200, maxCuotas: 4, aceptaPrivacidad: true,
     ...extra,
   });
@@ -114,7 +113,7 @@ describe('Tiendas, productos, clientes y parámetros (e2e)', () => {
       await api().post('/api/productos').set(auth('ltorres')).send({ ...prod, codigo: 'X', precioContado: 0 }).expect(400);
       await api().post('/api/productos').set(auth('ltorres')).send({ ...prod, codigo: 'X', precioContado: 1.234 }).expect(400);
       await api().post('/api/productos').set(auth('ltorres')).send({ ...prod, codigo: 'X', precioContado: 251 }).expect(400);
-      await api().post('/api/productos').set(auth('ltorres')).send({ ...prod, codigo: 'X', maxCuotasProducto: 9 }).expect(400);
+      await api().post('/api/productos').set(auth('ltorres')).send({ ...prod, codigo: 'X', maxCuotasProducto: 18 }).expect(400);
       await api().post('/api/productos').set(auth('admin')).send({ ...prod, codigo: 'X' }).expect(403);
     });
 
@@ -153,31 +152,20 @@ describe('Tiendas, productos, clientes y parámetros (e2e)', () => {
     });
   });
 
-  describe('clientes y topes de TEA', () => {
-    it('crea un cliente (sin cuenta de acceso) y devuelve los cálculos de tasas', async () => {
+  describe('clientes y tasas de la tienda', () => {
+    it('crea un cliente (sin cuenta de acceso ni tasas propias)', async () => {
       const r = await api().post('/api/clientes').set(auth('ltorres')).send(clienteValido('70000001')).expect(201);
       expect(r.body).toMatchObject({ dni: '70000001', estado: 'ACTIVO', limiteCredito: '200' });
-      expect(r.body.calculos).toMatchObject({ p: 60, pMora: 180 });
-      expect(Number(r.body.calculos.teaInteresPct)).toBeGreaterThan(40);
-      expect(Number(r.body.calculos.teaInteresPct)).toBeLessThan(45);
+      expect(r.body).not.toHaveProperty('tasaInteres');
       expect(r.body).not.toHaveProperty('moneda');
       expect(r.body).not.toHaveProperty('usuarioId');
     });
 
-    it('rechaza tasas que superan los topes (60 % de interés y 15 % de mora, TEA)', async () => {
-      const r = await api().post('/api/clientes').set(auth('ltorres'))
-        .send(clienteValido('70000002', { tasaInteres: 10, periodoTasa: 'MENSUAL' })).expect(400);
-      expect(JSON.stringify(r.body.message)).toMatch(/TEA de interés.*supera el tope/);
-      const m = await api().post('/api/clientes').set(auth('ltorres'))
-        .send(clienteValido('70000002', { tasaMora: 5, periodoTasaMora: 'MENSUAL' })).expect(400);
-      expect(JSON.stringify(m.body.message)).toMatch(/TEA de mora.*supera el tope/);
-    });
-
-    it('el límite de crédito no puede pasar de S/ 250 ni las cuotas de 8', async () => {
+    it('el límite de crédito no puede pasar de S/ 250 ni el máximo de cuotas de referencia de 17', async () => {
       const r = await api().post('/api/clientes').set(auth('ltorres')).send(clienteValido('70000002', { limiteCredito: 251 })).expect(400);
       expect(JSON.stringify(r.body.message)).toMatch(/no puede superar S\/ 250/);
       await api().post('/api/clientes').set(auth('ltorres')).send(clienteValido('70000002', { limiteCredito: 250 })).expect(201);
-      await api().post('/api/clientes').set(auth('ltorres')).send(clienteValido('70000003', { maxCuotas: 9 })).expect(400);
+      await api().post('/api/clientes').set(auth('ltorres')).send(clienteValido('70000003', { maxCuotas: 18 })).expect(400);
     });
 
     it('exige aceptar la privacidad, DNI válido y ser administrador de negocio', async () => {
@@ -187,32 +175,12 @@ describe('Tiendas, productos, clientes y parámetros (e2e)', () => {
       await api().post('/api/clientes').set(auth('admin')).send(clienteValido('70000009')).expect(403);
     });
 
-    it('/calcular previsualiza sin guardar y marca si excede los topes', async () => {
-      const ok = await api().post('/api/clientes/calcular').set(auth('ltorres'))
-        .send({ tasaInteres: 6.1363551, periodoTasa: 'BIMESTRAL', tasaMora: 6.1208, periodoTasaMora: 'SEMESTRAL' }).expect(200);
-      expect(ok.body).toMatchObject({ ok: true, errores: [], topes: { topeInteresTEA: '60', topeMoraTEA: '15' } });
-      const mal = await api().post('/api/clientes/calcular').set(auth('ltorres'))
-        .send({ tasaInteres: 10, periodoTasa: 'MENSUAL', tasaMora: 1, periodoTasaMora: 'ANUAL' }).expect(200);
-      expect(mal.body.ok).toBe(false);
-      expect(mal.body.errores).toHaveLength(1);
-    });
-
-    it('no existe tasa nominal: el cuerpo solo acepta tasas efectivas con su periodo', async () => {
-      const r = await api().post('/api/clientes').set(auth('ltorres'))
-        .send(clienteValido('70000004', { tipoTasa: 'NOMINAL', capitalizacion: 'MENSUAL' }));
-      // Los campos extra se ignoran (whitelist) y se crea con la tasa efectiva.
-      expect([201, 409]).toContain(r.status);
-      expect(JSON.stringify(r.body)).not.toMatch(/nominal|capitalizacion/i);
-      await db.cliente.deleteMany({ where: { dni: '70000004' } });
-    });
-
-    it('actualiza datos, revalida tasas y no cambia el DNI', async () => {
+    it('actualiza datos, valida el límite y no cambia el DNI', async () => {
       const lista = await api().get('/api/clientes?q=70000001').set(auth('ltorres')).expect(200);
       const id = lista.body[0].id;
       const u = await api().patch(`/api/clientes/${id}`).set(auth('ltorres')).send({ limiteCredito: 150 }).expect(200);
       expect(u.body).toMatchObject({ limiteCredito: '150' });
       await api().patch(`/api/clientes/${id}`).set(auth('ltorres')).send({ limiteCredito: 300 }).expect(400);
-      await api().patch(`/api/clientes/${id}`).set(auth('ltorres')).send({ tasaInteres: 10, periodoTasa: 'MENSUAL' }).expect(400);
       await api().patch(`/api/clientes/${id}`).set(auth('ltorres')).send({ dni: '99999999' }).expect(200);
       expect((await api().get(`/api/clientes/${id}`).set(auth('ltorres')).expect(200)).body.dni).toBe('70000001');
     });
@@ -250,12 +218,47 @@ describe('Tiendas, productos, clientes y parámetros (e2e)', () => {
     });
   });
 
+  describe('tasas de la tienda (TEA y moratoria)', () => {
+    afterAll(async () => { await fijarTasas('seed'); });
+
+    it('el admin del negocio las cambia y recibe las tasas diarias de interés y de mora', async () => {
+      const r = await api().patch('/api/tiendas/mi').set(auth('ltorres')).send({ teaInteres: 22, teaMora: 44 }).expect(200);
+      expect(r.body).toMatchObject({ teaInteres: '22', teaMora: '44' });
+      // TED = (1.22)^(1/360) − 1 y (1.44)^(1/360) − 1
+      expect(Number(r.body.calculos.tedInteresPct)).toBeCloseTo((Math.pow(1.22, 1 / 360) - 1) * 100, 6);
+      expect(Number(r.body.calculos.tedMoraPct)).toBeCloseTo((Math.pow(1.44, 1 / 360) - 1) * 100, 6);
+      const mi = await api().get('/api/tiendas/mi').set(auth('ltorres')).expect(200);
+      expect(mi.body.teaMora).toBe('44');
+    });
+
+    it('la moratoria debe ser mayor que la TEA (también al cambiar solo una de las dos)', async () => {
+      const igual = await api().patch('/api/tiendas/mi').set(auth('ltorres')).send({ teaInteres: 30, teaMora: 30 }).expect(400);
+      expect(JSON.stringify(igual.body.message)).toMatch(/moratoria.*mayor que la TEA/);
+      await api().patch('/api/tiendas/mi').set(auth('ltorres')).send({ teaInteres: 22, teaMora: 20 }).expect(400);
+      await api().patch('/api/tiendas/mi').set(auth('ltorres')).send({ teaInteres: 50 }).expect(400); // la mora guardada (44) no la supera
+      await api().patch('/api/tiendas/mi').set(auth('ltorres')).send({ teaMora: 0 }).expect(400);
+      expect((await api().get('/api/tiendas/mi').set(auth('ltorres')).expect(200)).body).toMatchObject({ teaInteres: '22', teaMora: '44' });
+    });
+
+    it('una compra nueva usa la TEA de la tienda para todos los clientes', async () => {
+      await api().patch('/api/tiendas/mi').set(auth('ltorres')).send({ teaInteres: 22, teaMora: 44 }).expect(200);
+      const rosa = (await db.cliente.findFirstOrThrow({ where: { dni: '40000001' } })).id.toString();
+      const carlos = (await db.cliente.findFirstOrThrow({ where: { dni: '40000002' } })).id.toString();
+      const sim = (c: string) => api().post('/api/compras/simular').set(auth('ltorres'))
+        .send({ clienteId: c, fechaHora: '2026-09-15T10:30', nCuotas: 4, items: [{ codigoProducto: 'P003', cantidad: 2 }] }).expect(200);
+      const a = (await sim(rosa)).body.calculo;
+      const b = (await sim(carlos)).body.calculo;
+      expect(a.teaPct).toBe(b.teaPct);
+      expect(Number(a.teaPct)).toBeCloseTo(22, 4);
+    });
+  });
+
   describe('parámetros', () => {
     it('ambos administradores consultan los topes vigentes; los límites del proyecto son fijos', async () => {
       const r = await api().get('/api/parametros/topes').set(auth('ltorres')).expect(200);
       expect(r.body).toEqual({ topeInteresTEA: '60', topeMoraTEA: '15' });
       const p = await api().get('/api/parametros').set(auth('admin')).expect(200);
-      expect(p.body.limites).toEqual({ limiteMaximoCredito: 250, maxCuotas: 8 });
+      expect(p.body.limites).toEqual({ limiteMaximoCredito: 250, plazoMaxDias: 120, diasCuota: [7, 14, 21, 30] });
       expect(JSON.stringify(p.body)).not.toMatch(/USD|moneda/);
     });
 

@@ -42,10 +42,10 @@ describe('Tasas', () => {
 });
 
 describe('Cuotas de gracia (el interés se capitaliza)', () => {
-  it('tasa cero y 1 cuota de gracia: la gracia no cambia el saldo; 33.33, 33.33, 33.34', () => {
+  it('tasa cero y 1 cuota de gracia: la gracia no cambia el saldo; 33.34 las tres (la última ajusta el interés)', () => {
     const { cuotas, capitalFinanciado } = cronogramaConGracia(dec(100), dec(0), 4, 1, f('15/09/2026'));
     expect(capitalFinanciado.toFixed(2)).toBe('100.00');
-    expect(cuotas.map((c) => c.monto.toFixed(2))).toEqual(['0.00', '33.33', '33.33', '33.34']);
+    expect(cuotas.map((c) => c.monto.toFixed(2))).toEqual(['0.00', '33.34', '33.34', '33.34']);
     expect(cuotas.map((c) => c.gracia)).toEqual([true, false, false, false]);
   });
 
@@ -63,10 +63,10 @@ describe('Cuotas de gracia (el interés se capitaliza)', () => {
     expect(r.totalProgramado.toFixed(2)).toBe('126.76');
   });
 
-  it('sin cuotas de gracia el cronograma es el francés normal (S/ 100, 10 %, 3 cuotas: 40.21)', () => {
+  it('sin cuotas de gracia el cronograma es el francés normal (S/ 100, 10 %, 3 cuotas: 40.22)', () => {
     const r = calcularCronograma({ capital: 100, tasaInteres: 10, periodoTasa: 'MENSUAL', fecha: f('15/09/2026'), nCuotas: 3 });
     expect(r.cuotas.every((q) => !q.gracia)).toBe(true);
-    expect(r.cuotaRegular.toFixed(2)).toBe('40.21');
+    expect(r.cuotaRegular.toFixed(2)).toBe('40.22');
     expect(r.interesGracia.toFixed(2)).toBe('0.00');
     expect(r.cuotas[2].saldoFinal.toFixed(2)).toBe('0.00');
   });
@@ -192,12 +192,12 @@ describe('sumarDias en base 30/360', () => {
 });
 
 
-describe('período de las cuotas (TED, TEQ, TEM, TEB, TET, TEC, TES, TEA)', () => {
+describe('días entre cuotas (7, 14, 21 y 30 días, y otros plazos del motor)', () => {
   const base = { capital: '100', tasaInteres: '12', periodoTasa: 'ANUAL' as const, fecha: f('15/09/2026'), nCuotas: 8 };
 
   it('8 cuotas con la tasa efectiva del período elegido y cuota constante', () => {
-    for (const [periodo, dias] of [['DIARIA', 1], ['QUINCENAL', 15], ['MENSUAL', 30], ['BIMESTRAL', 60], ['TRIMESTRAL', 90], ['CUATRIMESTRAL', 120], ['SEMESTRAL', 180], ['ANUAL', 360]] as const) {
-      const r = calcularCronograma({ ...base, periodoCuota: periodo, cuotasGracia: 1 });
+    for (const dias of [1, 7, 14, 21, 30, 60, 360]) {
+      const r = calcularCronograma({ ...base, diasCuota: dias, cuotasGracia: 1 });
       expect(r.cuotas).toHaveLength(8);
       // Tasa del período = (1+12%)^(dias/360) − 1
       expect(r.tem.toNumber()).toBeCloseTo(Math.pow(1.12, dias / 360) - 1, 10);
@@ -207,11 +207,41 @@ describe('período de las cuotas (TED, TEQ, TEM, TEB, TET, TEC, TES, TEA)', () =
   });
 
   it('vencimientos cada `dias` días desde la compra en base 30/360 (mensual conserva el día del mes)', () => {
-    const q = calcularCronograma({ ...base, periodoCuota: 'QUINCENAL' });
-    expect(q.cuotas.slice(0, 3).map((c) => fechaDMY(c.vencimiento))).toEqual(['30/09/2026', '15/10/2026', '30/10/2026']);
-    const s = calcularCronograma({ ...base, periodoCuota: 'SEMESTRAL' });
-    expect(s.cuotas.slice(0, 2).map((c) => fechaDMY(c.vencimiento))).toEqual(['15/03/2027', '15/09/2027']);
+    const q = calcularCronograma({ ...base, diasCuota: 14 });
+    expect(q.cuotas.slice(0, 3).map((c) => fechaDMY(c.vencimiento))).toEqual(['29/09/2026', '13/10/2026', '27/10/2026']);
+    const s = calcularCronograma({ ...base, diasCuota: 21 });
+    expect(s.cuotas.slice(0, 2).map((c) => fechaDMY(c.vencimiento))).toEqual(['06/10/2026', '27/10/2026']);
     const m = calcularCronograma({ ...base });
     expect(m.cuotas[0].vencimiento).toEqual(mk(2026, 10, 15));
+  });
+});
+
+describe('todas las cuotas del método francés son iguales', () => {
+  it('con cualquier capital, días entre cuotas, número de cuotas y gracia: cuota única, saldo final 0 e interés de la última casi igual al calculado (≤ 2 centavos por cuota)', () => {
+    const capitales = ['220', '1', '7.5', '33.33', '100', '131.3', '249', '250', '0.99', '87.65'];
+    for (const capital of capitales) {
+      for (const dias of [7, 14, 21, 30]) {
+        for (let n = 1; n <= Math.floor(120 / dias); n++) {
+          for (let g = 0; g <= Math.min(3, n - 1); g++) {
+            const r = calcularCronograma({ capital, tasaInteres: '22', periodoTasa: 'ANUAL', fecha: f('15/09/2026'), nCuotas: n, diasCuota: dias, cuotasGracia: g });
+            const pagables = r.cuotas.filter((c) => !c.gracia);
+            expect(new Set(pagables.map((c) => c.monto.toFixed(2))).size).toBe(1);
+            expect(r.cuotas[n - 1].saldoFinal.toFixed(2)).toBe('0.00');
+            // Solo montos mínimos (≤ S/ 1) con muchas cuotas semanales dejan de amortizar: la app los rechaza.
+            if (Number(capital) > 1) for (const c of pagables) expect(c.interes.gte(0) && c.amortizacion.gt(0)).toBe(true);
+            // La última cuota solo absorbe unos centavos de redondeo en el interés.
+            const u = pagables[pagables.length - 1];
+            if (Number(capital) > 1) expect(u.interes.minus(u.saldoInicial.times(r.tem)).abs().lte(0.02 * n)).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it('220.00 soles a 7 días con 3, 4, 5, 6 y 7 cuotas', () => {
+    for (const n of [3, 4, 5, 6, 7]) {
+      const r = calcularCronograma({ capital: '220', tasaInteres: '22', periodoTasa: 'ANUAL', fecha: f('15/09/2026'), nCuotas: n, diasCuota: 7 });
+      expect(new Set(r.cuotas.map((c) => c.monto.toFixed(2))).size).toBe(1);
+    }
   });
 });

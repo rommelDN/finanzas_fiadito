@@ -1,5 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import { CR1, cuerpoCompra, db, fijarLimites, idsClientes, iniciarApp, limpiarCompras } from './helpers';
+import { CR1, cuerpoCompra, db, fijarLimites, fijarTasas, idsClientes, iniciarApp, limpiarCompras } from './helpers';
 
 // Requiere MySQL con el seed aplicado (límites del seed: 250 + 200 + 150).
 describe('Resumen del inicio (e2e)', () => {
@@ -16,10 +16,12 @@ describe('Resumen del inicio (e2e)', () => {
     rosaId = (await idsClientes()).rosa;
     await limpiarCompras();
     await fijarLimites('seed');
+    await fijarTasas('seccion8');
   });
 
   afterAll(async () => {
     await limpiarCompras();
+    await fijarTasas('seed');
     await app.close();
     await db.$disconnect();
   });

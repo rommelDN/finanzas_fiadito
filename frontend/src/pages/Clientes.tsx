@@ -1,19 +1,16 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { ApiError, api, qs } from '../api';
-import { Campo, Cargando, Encabezado, Errores, Insignia, Kv, PERIODOS, Tabla, Vacio, money, pct, useCarga } from '../ui';
+import { Campo, Cargando, Encabezado, Errores, Insignia, Tabla, Vacio, money, useCarga } from '../ui';
 
-interface Calculos { p: number; pMora: number; tem: string; temPct: string; teaInteresPct: string; teaMoraPct: string }
 interface Cliente {
   id: string; dni: string; nombres: string; apellidos: string; direccion: string | null; telefono: string | null;
-  tasaInteres: string; periodoTasa: string; tasaMora: string; periodoTasaMora: string; limiteCredito: string; maxCuotas: number;
-  aceptaPrivacidad: boolean; estado: string; calculos: Calculos;
+  limiteCredito: string; maxCuotas: number;
+  aceptaPrivacidad: boolean; estado: string;
 }
-interface Prevision { ok: boolean; errores: string[]; calculos: Calculos; topes: { topeInteresTEA: string; topeMoraTEA: string } }
 interface Resumen { clientes: { id: string; deudaPendiente: string }[] }
 
 const VACIO = {
   dni: '', nombres: '', apellidos: '', direccion: '', telefono: '',
-  tasaInteres: '', periodoTasa: 'MENSUAL', tasaMora: '', periodoTasaMora: 'ANUAL',
   limiteCredito: '', maxCuotas: '8',
   aceptaPrivacidad: false, estado: 'ACTIVO',
 };
@@ -30,27 +27,13 @@ export default function Clientes() {
   const [f, setF] = useState<Form>(VACIO);
   const [errForm, setErrForm] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
-  const [prev, setPrev] = useState<Prevision | null>(null);
-  const [errPrev, setErrPrev] = useState<string | null>(null);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
-
-  // Panel "Lo que calcula la app": se recalcula al cambiar las tasas.
-  useEffect(() => {
-    if (!editando || f.tasaInteres === '' || f.tasaMora === '') { setPrev(null); setErrPrev(null); return; }
-    const t = setTimeout(() => {
-      api.post<Prevision>('/clientes/calcular', {
-        tasaInteres: Number(f.tasaInteres), periodoTasa: f.periodoTasa, tasaMora: Number(f.tasaMora), periodoTasaMora: f.periodoTasaMora,
-      }).then((r) => { setPrev(r); setErrPrev(null); }).catch((e) => { setPrev(null); setErrPrev(e instanceof ApiError ? e.message : 'No se pudo calcular'); });
-    }, 350);
-    return () => clearTimeout(t);
-  }, [editando, f.tasaInteres, f.periodoTasa, f.tasaMora, f.periodoTasaMora]);
 
   function abrir(c?: Cliente) {
     setErrForm(null);
     setEditando(c ? c.id : 'nuevo');
     setF(c ? {
       dni: c.dni, nombres: c.nombres, apellidos: c.apellidos, direccion: c.direccion ?? '', telefono: c.telefono ?? '',
-      tasaInteres: String(Number(c.tasaInteres)), periodoTasa: c.periodoTasa, tasaMora: String(Number(c.tasaMora)), periodoTasaMora: c.periodoTasaMora,
       limiteCredito: String(Number(c.limiteCredito)), maxCuotas: String(c.maxCuotas),
       aceptaPrivacidad: c.aceptaPrivacidad, estado: c.estado,
     } : VACIO);
@@ -62,7 +45,6 @@ export default function Clientes() {
     setGuardando(true);
     const cuerpo: Record<string, unknown> = {
       nombres: f.nombres.trim(), apellidos: f.apellidos.trim(), direccion: f.direccion.trim() || undefined, telefono: f.telefono.trim() || undefined,
-      tasaInteres: Number(f.tasaInteres), periodoTasa: f.periodoTasa, tasaMora: Number(f.tasaMora), periodoTasaMora: f.periodoTasaMora,
       limiteCredito: Number(f.limiteCredito), maxCuotas: Number(f.maxCuotas),
     };
     try {
@@ -99,7 +81,7 @@ export default function Clientes() {
   const nuevo = editando === 'nuevo';
   return (
     <>
-      <Encabezado ruta="Clientes" titulo="Clientes" sub="Vecinos a quienes les fías, con su tasa pactada, límite y plazo de pago.">
+      <Encabezado ruta="Clientes" titulo="Clientes" sub="Vecinos a quienes les fías, con su límite de crédito. Las tasas se fijan en Parámetros.">
         <button className="btn pri" onClick={() => abrir()}>+ Nuevo cliente</button>
       </Encabezado>
 
@@ -119,27 +101,11 @@ export default function Clientes() {
               <Campo label="Teléfono" ayuda="Celular o teléfono de contacto (opcional)."><input value={f.telefono} onChange={(e) => set('telefono', e.target.value)} maxLength={15} /></Campo>
             </div>
             <div className="frow">
-              <Campo label="Tasa efectiva de interés (%)" ayuda="Tasa efectiva pactada para el crédito, en porcentaje (ej. 3 para 3 %). El periodo se elige al lado.">
-                <input type="number" step="0.0000001" min="0.0000001" value={f.tasaInteres} onChange={(e) => set('tasaInteres', e.target.value)} required />
-              </Campo>
-              <Campo label="Periodo de la tasa" ayuda="Cada cuánto se cobra esa tasa: mensual, bimestral, anual… La app la convierte a mes (TEM) y a año (TEA).">
-                <select value={f.periodoTasa} onChange={(e) => set('periodoTasa', e.target.value)}>{PERIODOS.map((p) => <option key={p}>{p}</option>)}</select>
-              </Campo>
-            </div>
-            <div className="frow">
-              <Campo label="Tasa efectiva moratoria (%)" ayuda="Tasa efectiva que se cobra por cada periodo de atraso en el pago. Se calcula solo sobre lo vencido.">
-                <input type="number" step="0.0000001" min="0" value={f.tasaMora} onChange={(e) => set('tasaMora', e.target.value)} required />
-              </Campo>
-              <Campo label="Periodo de la tasa moratoria" ayuda="Periodo al que corresponde la tasa moratoria.">
-                <select value={f.periodoTasaMora} onChange={(e) => set('periodoTasaMora', e.target.value)}>{PERIODOS.map((p) => <option key={p}>{p}</option>)}</select>
-              </Campo>
-            </div>
-            <div className="frow">
               <Campo label="Límite de crédito (S/)" ayuda="Máximo que el cliente puede deber en capital, hasta S/ 250 (créditos pequeños). No se aceptan compras que lo excedan.">
                 <input type="number" step="0.01" min="0.01" max="250" value={f.limiteCredito} onChange={(e) => set('limiteCredito', e.target.value)} required />
               </Campo>
-              <Campo label="Máximo de cuotas" ayuda="Referencial: hoy todos los créditos se otorgan en exactamente 8 cuotas, sin importar este valor.">
-                <input type="number" min="1" max="8" value={f.maxCuotas} onChange={(e) => set('maxCuotas', e.target.value)} required />
+              <Campo label="Máximo de cuotas" ayuda="Referencial: el número de cuotas de cada compra depende del plazo elegido (máx. 120 días), no de este valor.">
+                <input type="number" min="1" max="17" value={f.maxCuotas} onChange={(e) => set('maxCuotas', e.target.value)} required />
               </Campo>
             </div>
             {nuevo ? (
@@ -160,26 +126,6 @@ export default function Clientes() {
               <button type="button" className="btn" onClick={() => setEditando(null)}>Cancelar</button>
             </div>
           </div>
-
-          <div className="card side340" style={{ alignSelf: 'flex-start' }}>
-            <h2>Lo que calcula la app</h2>
-            {prev ? (
-              <>
-                <Kv k="Días del periodo (p)" v={prev.calculos.p} />
-                <Kv k="Días del periodo de mora" v={prev.calculos.pMora} />
-                <Kv k="TEM (tasa efectiva mensual)" v={pct(prev.calculos.temPct, 7)} />
-                <Kv k="TEA de interés" v={pct(prev.calculos.teaInteresPct, 7)} grande />
-                <Kv k="TEA de mora" v={pct(prev.calculos.teaMoraPct, 7)} />
-                <div className={`note ${prev.ok ? 'good' : 'err'}`}>
-                  {prev.ok ? (
-                    <>Dentro de los topes BCRP vigentes (interés ≤ {pct(prev.topes.topeInteresTEA, 2)}, mora ≤ {pct(prev.topes.topeMoraTEA, 2)} TEA).</>
-                  ) : (
-                    <ul>{prev.errores.map((e, i) => <li key={i}>{e}</li>)}</ul>
-                  )}
-                </div>
-              </>
-            ) : errPrev ? <Errores error={errPrev} /> : <div className="m">Ingresa las tasas para ver la TEM, la TEA y la validación contra los topes del BCRP.</div>}
-          </div>
         </form>
       )}
 
@@ -190,13 +136,11 @@ export default function Clientes() {
         </div>
         {cargando && !datos ? <Cargando /> : error ? <Errores error={error} /> : !datos?.length ? <Vacio texto="No hay clientes." /> : (
           <Tabla>
-            <thead><tr><th>Cliente</th><th>Tasa pactada</th><th className="r">TEA</th><th className="r">Límite</th><th className="r">Deuda</th><th>Estado</th><th /></tr></thead>
+            <thead><tr><th>Cliente</th><th className="r">Límite</th><th className="r">Deuda</th><th>Estado</th><th /></tr></thead>
             <tbody>
               {datos.map((c) => (
                 <tr key={c.id}>
                   <td><div className="b">{c.apellidos}, {c.nombres}</div><div className="m sm">DNI {c.dni}</div></td>
-                  <td>{Number(c.tasaInteres)} % {c.periodoTasa.toLowerCase()}</td>
-                  <td className="r">{pct(c.calculos.teaInteresPct, 2)}</td>
                   <td className="r">{money(c.limiteCredito)}</td>
                   <td className="r">{deuda.has(c.id) ? money(deuda.get(c.id)) : '—'}</td>
                   <td><Insignia estado={c.estado} /></td>

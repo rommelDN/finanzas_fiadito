@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Put } from '@nestjs/common';
 import { IsNumber, IsPositive, Matches, Max } from 'class-validator';
 import { Roles } from '../common/decorators';
-import { LIMITE_MAXIMO_CREDITO, MAX_CUOTAS, ParametrosService } from './parametros.service';
+import { DIAS_CUOTA, LIMITE_MAXIMO_CREDITO, PLAZO_MAX_DIAS, ParametrosService } from './parametros.service';
 
 class FijarTopesDto {
   @IsNumber({ maxDecimalPlaces: 7 }) @IsPositive() @Max(1000)
@@ -23,7 +23,7 @@ export class ParametrosController {
   async listar() {
     return {
       parametros: await this.svc.listar(),
-      limites: { limiteMaximoCredito: LIMITE_MAXIMO_CREDITO, maxCuotas: MAX_CUOTAS },
+      limites: { limiteMaximoCredito: LIMITE_MAXIMO_CREDITO, plazoMaxDias: PLAZO_MAX_DIAS, diasCuota: DIAS_CUOTA },
     };
   }
 

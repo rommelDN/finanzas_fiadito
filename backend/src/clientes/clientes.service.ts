@@ -1,18 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Cliente, EstadoActivo, Periodo } from '@prisma/client';
+import { EstadoActivo } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
-import { calcularTasas } from '../finanzas';
-import { ParametrosService } from '../parametros/parametros.service';
 
-/** Tasas efectivas pactadas (no existe tasa nominal en Fiadito). */
-export interface DatosTasas {
-  tasaInteres: number | string;
-  periodoTasa: Periodo;
-  tasaMora: number | string;
-  periodoTasaMora: Periodo;
-}
-
-export interface DatosCliente extends DatosTasas {
+export interface DatosCliente {
   dni: string;
   nombres: string;
   apellidos: string;
@@ -24,57 +14,13 @@ export interface DatosCliente extends DatosTasas {
   estado?: EstadoActivo;
 }
 
-
-/** Cliente con sus cálculos de tasas (panel "Lo que calcula la app"). */
-const presentar = (c: Cliente) => ({ ...c, calculos: resumenTasas(c) });
-
-const resumenTasas = (c: DatosTasas | Cliente) => {
-  const t = calcularTasas({
-    tasaInteres: c.tasaInteres.toString(),
-    periodoTasa: c.periodoTasa,
-    tasaMora: c.tasaMora.toString(),
-    periodoTasaMora: c.periodoTasaMora,
-  });
-  return {
-    p: t.p,
-    pMora: t.pMora,
-    /** TEM en decimal (ej. 0.0299999). */
-    tem: t.tem.toFixed(12),
-    temPct: t.tem.times(100).toFixed(7),
-    teaInteresPct: t.teaInteres.times(100).toFixed(7),
-    teaMoraPct: t.teaMora.times(100).toFixed(7),
-  };
-};
-
 @Injectable()
 export class ClientesService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly parametros: ParametrosService,
-  ) {}
-
-  /** Valida TEA de interés y de mora contra los topes vigentes. */
-  async validarTopes(d: DatosTasas) {
-    const calculos = resumenTasas(d);
-    const topes = await this.parametros.topes();
-    const errores: string[] = [];
-    if (Number(calculos.teaInteresPct) > Number(topes.topeInteresTEA)) {
-      errores.push(`La TEA de interés (${calculos.teaInteresPct}%) supera el tope de ${topes.topeInteresTEA}%`);
-    }
-    if (Number(calculos.teaMoraPct) > Number(topes.topeMoraTEA)) {
-      errores.push(`La TEA de mora (${calculos.teaMoraPct}%) supera el tope de ${topes.topeMoraTEA}%`);
-    }
-    return { ok: errores.length === 0, errores, calculos, topes };
-  }
-
-  private async exigirTopes(d: DatosTasas) {
-    const v = await this.validarTopes(d);
-    if (!v.ok) throw new BadRequestException(v.errores);
-  }
+  constructor(private readonly prisma: PrismaService) {}
 
   async listar(tiendaId: bigint, f: { estado?: EstadoActivo; q?: string }) {
     const q = f.q?.trim();
-    const filas = await this.prisma.cliente.findMany({
+    return this.prisma.cliente.findMany({
       where: {
         tiendaId,
         ...(f.estado ? { estado: f.estado } : {}),
@@ -82,13 +28,12 @@ export class ClientesService {
       },
       orderBy: [{ apellidos: 'asc' }, { nombres: 'asc' }],
     });
-    return filas.map(presentar);
   }
 
   async obtener(tiendaId: bigint, id: bigint) {
     const c = await this.prisma.cliente.findFirst({ where: { id, tiendaId } });
     if (!c) throw new NotFoundException('Cliente no encontrado');
-    return presentar(c);
+    return c;
   }
 
   async crear(tiendaId: bigint, d: DatosCliente) {
@@ -98,31 +43,12 @@ export class ClientesService {
     if (await this.prisma.cliente.findUnique({ where: { tiendaId_dni: { tiendaId, dni: d.dni } } })) {
       throw new ConflictException('Ya existe un cliente con ese DNI en la tienda');
     }
-    await this.exigirTopes(d);
-    const creado = await this.prisma.cliente.create({
-      data: { ...d, tienda: { connect: { id: tiendaId } } },
-    });
-    return presentar(creado);
+    return this.prisma.cliente.create({ data: { ...d, tienda: { connect: { id: tiendaId } } } });
   }
 
   async actualizar(tiendaId: bigint, id: bigint, d: Partial<Omit<DatosCliente, 'dni'>>) {
-    const actual = await this.prisma.cliente.findFirst({ where: { id, tiendaId } });
-    if (!actual) throw new NotFoundException('Cliente no encontrado');
-
-    const tocaTasas = ['tasaInteres', 'periodoTasa', 'tasaMora', 'periodoTasaMora'].some((k) => (d as any)[k] !== undefined);
-    if (tocaTasas) {
-      await this.exigirTopes({
-        tasaInteres: d.tasaInteres ?? actual.tasaInteres.toString(),
-        periodoTasa: d.periodoTasa ?? actual.periodoTasa,
-        tasaMora: d.tasaMora ?? actual.tasaMora.toString(),
-        periodoTasaMora: d.periodoTasaMora ?? actual.periodoTasaMora,
-      });
-    }
-    const actualizado = await this.prisma.cliente.update({
-      where: { id },
-      data: d,
-    });
-    return presentar(actualizado);
+    await this.obtener(tiendaId, id);
+    return this.prisma.cliente.update({ where: { id }, data: d });
   }
 
   /** Baja lógica. No se permite si el cliente tiene cuotas pendientes de pago. */
@@ -134,9 +60,5 @@ export class ClientesService {
       throw new ConflictException(`No se puede dar de baja: el cliente tiene ${pendientes} cuota(s) pendiente(s)`);
     }
     return this.actualizar(tiendaId, id, { estado: 'INACTIVO' });
-  }
-
-  previsualizar(d: DatosTasas) {
-    return this.validarTopes(d);
   }
 }

@@ -5,9 +5,15 @@ import { dec } from '../finanzas';
 
 /** Límites propios de los créditos de tienda de barrio (no se configuran: son del alcance del proyecto). */
 export const LIMITE_MAXIMO_CREDITO = 250;
-/** Las compras tienen un número fijo de cuotas: por defecto exactamente 8 (mínimo y máximo). */
-export const MAX_CUOTAS = Number(process.env.CUOTAS_MAX ?? 8);
-export const MIN_CUOTAS = Number(process.env.CUOTAS_MIN ?? 8);
+/** Plazo total máximo de un plan de pagos: 4 meses de 30 días. */
+export const PLAZO_MAX_DIAS = 120;
+/** Días entre cuotas que se pueden elegir. */
+export const DIAS_CUOTA = [7, 14, 21, 30] as const;
+/** El número de cuotas es el que haga falta: de 1 hasta las que caben en el plazo (con la cuota más corta). */
+export const MAX_CUOTAS = Math.floor(PLAZO_MAX_DIAS / Math.min(...DIAS_CUOTA));
+export const MIN_CUOTAS = 1;
+/** Cuotas máximas para un período de cuotas dado, respetando el plazo máximo. */
+export const maxCuotasPorPlazo = (diasCuota: number) => Math.floor(PLAZO_MAX_DIAS / diasCuota);
 /** Máximo de cuotas de gracia (al inicio, dentro de las cuotas totales). */
 export const MAX_CUOTAS_GRACIA = Number(process.env.CUOTAS_GRACIA_MAX ?? 3);
 

@@ -76,6 +76,9 @@ model Tienda {
   nombreComercial String       @map("nombre_comercial") @db.VarChar(100)
   giroNegocio     String       @map("giro_negocio") @db.VarChar(60)
   direccion       String       @db.VarChar(200)
+  // Tasas efectivas anuales (%) de la tienda, iguales para todos sus clientes. La mora debe ser mayor que la TEA.
+  teaInteres      Decimal      @default(22) @map("tea_interes") @db.Decimal(12, 7)
+  teaMora         Decimal      @default(44) @map("tea_mora") @db.Decimal(12, 7)
   // Baja lógica: conserva historial y bloquea compras nuevas.
   estado          EstadoTienda @default(ACTIVA)
 
@@ -182,11 +185,6 @@ model Cliente {
   apellidos        String       @db.VarChar(80)
   direccion        String?      @db.VarChar(150)
   telefono         String?      @db.VarChar(15)
-  // Tasas efectivas pactadas.
-  tasaInteres      Decimal      @map("tasa_interes") @db.Decimal(12, 7)
-  periodoTasa      Periodo      @map("periodo_tasa")
-  tasaMora         Decimal      @map("tasa_mora") @db.Decimal(12, 7)
-  periodoTasaMora  Periodo      @map("periodo_tasa_mora")
   limiteCredito    Decimal      @map("limite_credito") @db.Decimal(12, 2)
   maxCuotas        Int          @map("max_cuotas") @db.TinyInt
   // Ley 29733
@@ -207,8 +205,8 @@ model Compra {
   fechaHora         DateTime     @map("fecha_hora")
   capitalInicial    Decimal      @map("capital_inicial") @db.Decimal(12, 2)
   nCuotas           Int          @map("n_cuotas") @db.TinyInt
-  // Período de las cuotas y de la tasa efectiva (TED, TEQ, TEM, TEB, TET, TEC, TES, TEA).
-  periodoCuota      Periodo      @default(MENSUAL) @map("periodo_cuota")
+  // Días entre cuotas (7, 14, 21 o 30) y plazo de la tasa efectiva aplicada a cada cuota. Plazo total ≤ 120 días.
+  diasCuota         Int          @default(30) @map("dias_cuota") @db.SmallInt
   // Cuotas de gracia al inicio (dentro de nCuotas): no se paga y el interés se capitaliza.
   cuotasGracia      Int          @default(0) @map("cuotas_gracia") @db.TinyInt
   interesGracia     Decimal      @map("interes_gracia") @db.Decimal(12, 2)

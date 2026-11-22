@@ -116,15 +116,15 @@ export default function Productos() {
           </div>
           <div className="frow">
             <Campo label="Precio al contado" ayuda="Es el precio que se usa en todos los cálculos del crédito. La app agrega los intereses aparte.">
-              <input type="number" step="0.01" min="0.01" max="250" value={f.precioContado} onChange={(e) => set('precioContado', e.target.value)} required />
+              <input type="number" step="1" min="1" max="250" value={f.precioContado} onChange={(e) => set('precioContado', e.target.value)} required />
             </Campo>
             <Campo label="Precio de lista (crédito)" ayuda="Precio referencial para mostrar al cliente. No entra en ningún cálculo: el interés se calcula sobre el precio al contado.">
-              <input type="number" step="0.01" min="0" max="250" value={f.precioCredito} onChange={(e) => set('precioCredito', e.target.value)} />
+              <input type="number" step="1" min="0" max="250" value={f.precioCredito} onChange={(e) => set('precioCredito', e.target.value)} />
             </Campo>
           </div>
           <div className="frow">
-            <Campo label="Máximo de cuotas" ayuda="Referencial: hoy todos los créditos se otorgan en exactamente 8 cuotas, sin importar este valor.">
-              <input type="number" min="1" max="8" value={f.maxCuotasProducto} onChange={(e) => set('maxCuotasProducto', e.target.value)} required />
+            <Campo label="Máximo de cuotas" ayuda="Referencial: el número de cuotas de cada compra depende del plazo elegido (máx. 120 días), no de este valor.">
+              <input type="number" min="1" max="17" value={f.maxCuotasProducto} onChange={(e) => set('maxCuotasProducto', e.target.value)} required />
             </Campo>
             <Campo label="Estado" ayuda="Un producto INACTIVO no se puede vender. Es la forma de darlo de baja sin perder el historial.">
               <select value={f.estado} onChange={(e) => set('estado', e.target.value)}><option>ACTIVO</option><option>INACTIVO</option></select>

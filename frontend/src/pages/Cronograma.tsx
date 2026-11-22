@@ -12,7 +12,7 @@ interface Cronograma {
   vistaPrevia: boolean; editable: boolean; motivoNoEditable: string | null;
   compra: { id: string; estado: string; fechaHora: string; nCuotas: number; cliente: { id: string; nombre: string; dni: string } };
   proxima: null | { cuotaId: string; numero: number; fechaVencimiento: string; montoCuota: string; diasMoraSugeridos: number };
-  resumen: { periodoCuota: string; capitalInicial: string; cuotasGracia: number; interesGracia: string; capitalFinanciado: string; temPct: string; teaPct: string; cuotaRegular: string; totalIntereses: string; totalProgramado: string };
+  resumen: { diasCuota: number; capitalInicial: string; cuotasGracia: number; interesGracia: string; capitalFinanciado: string; temPct: string; teaPct: string; cuotaRegular: string; totalIntereses: string; totalProgramado: string };
   cuotas: CuotaFila[];
 }
 interface PagoCalc {
@@ -140,7 +140,7 @@ function Detalle({ id }: { id: string }) {
           <Kv k="Cuotas de gracia (el interés se capitaliza)" v={r.cuotasGracia} />
           <Kv k="Interés capitalizado en la gracia" v={money(r.interesGracia)} />
           <Kv k="Capital financiado" v={money(r.capitalFinanciado)} />
-          <Kv k={`${siglaTasa(r.periodoCuota)} / TEA`} v={`${pct(r.temPct, 4)} / ${pct(r.teaPct, 4)}`} />
+          <Kv k={`${siglaTasa(r.diasCuota)} / TEA`} v={`${pct(r.temPct, 4)} / ${pct(r.teaPct, 4)}`} />
           <Kv k="Cuota regular" v={money(r.cuotaRegular)} grande />
           <Kv k="Total de intereses" v={money(r.totalIntereses)} />
           <Kv k="Total a pagar en cuotas" v={money(r.totalProgramado)} />

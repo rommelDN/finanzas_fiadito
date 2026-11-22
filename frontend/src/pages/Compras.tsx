@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, api } from '../api';
-import { Campo, Cargando, Encabezado, Errores, Insignia, Kv, Tabla, Vacio, ahoraLocal, fd, fdh, money, pct, useCarga, CUOTAS_FIJAS, PERIODOS_CUOTA, siglaTasa } from '../ui';
+import { Campo, Cargando, Encabezado, Errores, Insignia, Kv, Tabla, Vacio, ahoraLocal, fd, fdh, money, pct, useCarga, DIAS_CUOTA, PLAZO_MAX_DIAS, maxCuotasPorPlazo, siglaTasa } from '../ui';
 
 interface ClienteMin { id: string; dni: string; nombres: string; apellidos: string; maxCuotas?: number; estado?: string }
 interface ProductoMin { id: string; codigo: string; descripcion: string; precioContado: string; permiteCredito: boolean; maxCuotasProducto: number; unidadMedida: string }
-interface CompraFila { id: string; clienteId: string; cliente: ClienteMin; fechaHora: string; nCuotas: number; periodoCuota: string; capitalInicial: string; capitalFinanciado: string; tea: string; estado: string }
+interface CompraFila { id: string; clienteId: string; cliente: ClienteMin; fechaHora: string; nCuotas: number; diasCuota: number; capitalInicial: string; capitalFinanciado: string; tea: string; estado: string }
 interface CuotaFila { gracia?: boolean; numero: number; fechaVencimiento: string; saldoInicial: string; interes: string; amortizacion: string; montoCuota: string; saldoFinal: string; estado?: string }
 interface Detalle extends CompraFila {
   cuotasGracia: number; interesGracia: string; tem: string; cuotaRegular: string;
@@ -13,7 +13,7 @@ interface Detalle extends CompraFila {
   cuotas: (CuotaFila & { estado: string })[];
 }
 interface Simulacion {
-  valido: boolean; errores: string[]; maxCuotasPermitidas: number; periodoCuota: string; limiteCredito: string; deudaPendiente: string; creditoDisponibleAntes: string;
+  valido: boolean; errores: string[]; maxCuotasPermitidas: number; diasCuota: number; limiteCredito: string; deudaPendiente: string; creditoDisponibleAntes: string;
   calculo: null | {
     items: { codigoProducto: string; descripcion: string; cantidad: number; precioUnitarioAplicado: string; subtotal: string }[];
     capitalInicial: string; cuotasGracia: number; interesGracia: string; capitalFinanciado: string;
@@ -41,7 +41,7 @@ function DetalleCompra({ id, onCerrar }: { id: string; onCerrar: () => void }) {
           <Kv k="Cuotas de gracia" v={c.cuotasGracia} />
           <Kv k="Interés capitalizado en la gracia" v={money(c.interesGracia)} />
           <Kv k="Capital financiado" v={money(c.capitalFinanciado)} grande />
-          <Kv k={siglaTasa(c.periodoCuota)} v={pct(Number(c.tem) * 100, 7)} />
+          <Kv k={siglaTasa(c.diasCuota)} v={pct(Number(c.tem) * 100, 7)} />
           <Kv k="TEA" v={pct(c.tea, 7)} />
           <Kv k="Cuota regular" v={money(c.cuotaRegular)} />
         </div>
@@ -66,21 +66,28 @@ function NuevaCompra({ onListo, onCancelar }: { onListo: (id: string) => void; o
   const [clienteId, setClienteId] = useState('');
   const [fechaHora, setFechaHora] = useState(ahoraLocal());
   const [items, setItems] = useState<ItemForm[]>([{ codigo: '', cantidad: '1' }]);
-  const [nCuotas, setNCuotas] = useState(String(CUOTAS_FIJAS));
+  const [nCuotas, setNCuotas] = useState('4');
   const [cuotasGracia, setCuotasGracia] = useState('0');
-  const [periodoCuota, setPeriodoCuota] = useState('MENSUAL');
+  const [diasCuota, setDiasCuota] = useState('30');
   const [sim, setSim] = useState<Simulacion | null>(null);
   const [errSim, setErrSim] = useState<string | null>(null);
   const [errReg, setErrReg] = useState<string | null>(null);
   const [registrando, setRegistrando] = useState(false);
 
+  const maxCuotas = maxCuotasPorPlazo(Number(diasCuota));
+  const plazoTotal = (Number(nCuotas) || 0) * Number(diasCuota);
+  function cambiarDias(v: string) {
+    setDiasCuota(v);
+    const tope = maxCuotasPorPlazo(Number(v));
+    if (Number(nCuotas) > tope) setNCuotas(String(tope));
+  }
   const credito = (productos.datos ?? []).filter((p) => p.permiteCredito);
   const completos = items.filter((i) => i.codigo && Number(i.cantidad) > 0);
-  const cuerpo = { clienteId, fechaHora, nCuotas: Number(nCuotas), periodoCuota, cuotasGracia: Number(cuotasGracia), items: completos.map((i) => ({ codigoProducto: i.codigo, cantidad: Number(i.cantidad) })) };
+  const cuerpo = { clienteId, fechaHora, nCuotas: Number(nCuotas), diasCuota: Number(diasCuota), cuotasGracia: Math.min(Number(cuotasGracia), Math.max(0, Number(nCuotas) - 1)), items: completos.map((i) => ({ codigoProducto: i.codigo, cantidad: Number(i.cantidad) })) };
   const clave = JSON.stringify(cuerpo);
 
   useEffect(() => {
-    if (!clienteId || !completos.length || !(Number(nCuotas) >= 1)) { setSim(null); setErrSim(null); return; }
+    if (!clienteId || !completos.length || !(Number(nCuotas) >= 1) || Number(nCuotas) > maxCuotas) { setSim(null); setErrSim(null); return; }
     const t = setTimeout(() => {
       api.post<Simulacion>('/compras/simular', cuerpo).then((r) => { setSim(r); setErrSim(null); })
         .catch((e) => { setSim(null); setErrSim(e instanceof ApiError ? e.message : 'No se pudo calcular'); });
@@ -110,26 +117,29 @@ function NuevaCompra({ onListo, onCancelar }: { onListo: (id: string) => void; o
       <div className="card" style={{ flex: 2 }}>
         <h2>Nueva compra al crédito</h2>
         <div className="frow">
-          <Campo label="Cliente" ayuda="Quién compra. Solo aparecen clientes activos. Su tasa, límite, corte y pago definen el cálculo.">
+          <Campo label="Cliente" ayuda="Quién compra. Solo aparecen clientes activos. Su límite de crédito define cuánto puede comprar.">
             <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} required>
               <option value="">Selecciona…</option>
               {clientes.datos?.map((c) => <option key={c.id} value={c.id}>{c.apellidos}, {c.nombres} (DNI {c.dni})</option>)}
             </select>
           </Campo>
-          <Campo label="Fecha y hora de la compra" ayuda="Momento de la compra (hora de Lima). Si es posterior a la hora de corte del cliente, la compra pasa al ciclo siguiente.">
+          <Campo label="Fecha y hora de la compra" ayuda="Momento de la compra (hora de Lima). Desde esta fecha se cuentan los días de cada cuota.">
             <input type="datetime-local" value={fechaHora} onChange={(e) => setFechaHora(e.target.value)} required />
           </Campo>
-          <Campo label="Tipo de tasa efectiva (período de las cuotas)" ayuda="Cada cuánto se paga una cuota y a qué período se convierte la tasa del cliente: diaria (TED), quincenal (TEQ), mensual (TEM), bimestral (TEB), trimestral (TET), cuatrimestral (TEC), semestral (TES) o anual (TEA). Las cuotas vencen cada ese período, contado en días de 30/360." ancho={230}>
-            <select value={periodoCuota} onChange={(e) => setPeriodoCuota(e.target.value)}>
-              {PERIODOS_CUOTA.map((p) => <option key={p.valor} value={p.valor}>{p.texto}</option>)}
+          <Campo label="Días entre cuotas" ayuda="Cada cuántos días vence una cuota: 7, 14, 21 o 30. La TEA de la tienda se convierte a la tasa efectiva de ese plazo (tasa diaria llevada a esos días)." ancho={170}>
+            <select value={diasCuota} onChange={(e) => cambiarDias(e.target.value)}>
+              {DIAS_CUOTA.map((d) => <option key={d} value={d}>Cada {d} días</option>)}
             </select>
           </Campo>
-          <Campo label="Número de cuotas" ayuda={`Todos los créditos se otorgan en exactamente ${CUOTAS_FIJAS} cuotas (mínimo y máximo).`} ancho={150}>
-            <input type="number" value={CUOTAS_FIJAS} readOnly />
+          <Campo label="Número de cuotas" ayuda={`Las que se necesiten, de 1 a ${maxCuotas} con cuotas cada ${diasCuota} días. El plan no puede pasar de ${PLAZO_MAX_DIAS} días (4 meses) en total.`} ancho={150}>
+            <input type="number" step="1" min="1" max={maxCuotas} value={nCuotas} onChange={(e) => setNCuotas(e.target.value)} required />
           </Campo>
-          <Campo label="Cuotas de gracia" ayuda="Cuotas al inicio en las que no se paga nada: el interés de cada una se suma (capitaliza) al saldo y ese total es el saldo inicial de la cuota siguiente. Cuentan dentro de las 8 cuotas; las restantes amortizan el saldo con cuota constante. De 0 a 3." ancho={150}>
+          <Campo label="Plazo total" ayuda={`Número de cuotas × días entre cuotas. Máximo ${PLAZO_MAX_DIAS} días (4 meses).`} ancho={130}>
+            <input value={`${plazoTotal} días`} readOnly />
+          </Campo>
+          <Campo label="Cuotas de gracia" ayuda="Cuotas al inicio en las que no se paga nada: el interés de cada una se suma (capitaliza) al saldo y ese total es el saldo inicial de la cuota siguiente. Cuentan dentro del total de cuotas; las restantes amortizan el saldo con cuota constante. De 0 a 3." ancho={150}>
             <select value={cuotasGracia} onChange={(e) => setCuotasGracia(e.target.value)}>
-              {[0, 1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
+              {Array.from({ length: Math.max(0, Math.min(3, Number(nCuotas) - 1)) + 1 }, (_, n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </Campo>
         </div>
@@ -171,7 +181,7 @@ function NuevaCompra({ onListo, onCancelar }: { onListo: (id: string) => void; o
                 <Kv k="Cuotas de gracia" v={c.cuotasGracia} />
                 <Kv k="Interés capitalizado en la gracia" v={money(c.interesGracia)} />
                 <Kv k="Capital financiado" v={money(c.capitalFinanciado)} />
-                <Kv k={siglaTasa(sim?.periodoCuota)} v={pct(c.temPct, 7)} />
+                <Kv k={siglaTasa(sim?.diasCuota)} v={pct(c.temPct, 7)} />
                 <Kv k="TEA" v={pct(c.teaPct, 7)} />
                 <Kv k="Cuota regular" v={money(c.cuotaRegular)} grande />
                 <Kv k="Total de intereses" v={money(c.totalIntereses)} />

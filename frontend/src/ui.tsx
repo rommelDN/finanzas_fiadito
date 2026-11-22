@@ -140,16 +140,10 @@ export function Tabla({ children }: { children: ReactNode }) {
   );
 }
 
-/** Período de las cuotas y tasa efectiva que se aplica a cada una. */
-export const PERIODOS_CUOTA: { valor: string; sigla: string; texto: string }[] = [
-  { valor: 'DIARIA', sigla: 'TED', texto: 'Diaria (TED)' },
-  { valor: 'QUINCENAL', sigla: 'TEQ', texto: 'Quincenal (TEQ)' },
-  { valor: 'MENSUAL', sigla: 'TEM', texto: 'Mensual (TEM)' },
-  { valor: 'BIMESTRAL', sigla: 'TEB', texto: 'Bimestral (TEB)' },
-  { valor: 'TRIMESTRAL', sigla: 'TET', texto: 'Trimestral (TET)' },
-  { valor: 'CUATRIMESTRAL', sigla: 'TEC', texto: 'Cuatrimestral (TEC)' },
-  { valor: 'SEMESTRAL', sigla: 'TES', texto: 'Semestral (TES)' },
-  { valor: 'ANUAL', sigla: 'TEA', texto: 'Anual (TEA)' },
-];
-export const siglaTasa = (periodo?: string) => PERIODOS_CUOTA.find((p) => p.valor === periodo)?.sigla ?? 'TEM';
-export const CUOTAS_FIJAS = 8;
+
+/** Días entre cuotas que se pueden elegir y plazo total máximo del plan de pagos. */
+export const DIAS_CUOTA = [7, 14, 21, 30];
+export const PLAZO_MAX_DIAS = 120;
+export const maxCuotasPorPlazo = (dias: number) => Math.floor(PLAZO_MAX_DIAS / dias);
+/** Nombre de la tasa efectiva que se aplica a cada cuota (ej. "TE 14 días"). */
+export const siglaTasa = (dias?: number | string) => `TE ${Number(dias ?? 30)} días`;

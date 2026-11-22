@@ -21,6 +21,7 @@ export class CronogramaService {
       where: { id: compraId, tiendaId },
       include: {
         cliente: true,
+        tienda: true,
         cuotas: { orderBy: { numero: 'asc' }, include: { pago: true } },
       },
     });
@@ -38,12 +39,12 @@ export class CronogramaService {
   private recalcular(c: Awaited<ReturnType<CronogramaService['cargar']>>, cuotasGracia: number) {
     return calcularCronograma({
       capital: c.capitalInicial.toString(),
-      tasaInteres: c.cliente.tasaInteres.toString(),
-      periodoTasa: c.cliente.periodoTasa,
+      tasaInteres: c.tea.toString(),
+      periodoTasa: 'ANUAL' as const,
       fecha: fechaDe(c.fechaHora),
       cuotasGracia,
       nCuotas: c.nCuotas,
-      periodoCuota: c.periodoCuota,
+      diasCuota: c.diasCuota,
     });
   }
 
@@ -95,7 +96,7 @@ export class CronogramaService {
           cuotasGracia: r.cuotasGracia,
           interesGracia: m2(r.interesGracia),
           capitalFinanciado: m2(r.capitalFinanciado),
-          periodoCuota: c.periodoCuota,
+          diasCuota: c.diasCuota,
           temPct: r.tem.times(100).toFixed(7),
           teaPct: r.tea.times(100).toFixed(7),
           cuotaRegular: m2(r.cuotaRegular),
@@ -125,7 +126,7 @@ export class CronogramaService {
         cuotasGracia: c.cuotasGracia,
         interesGracia: m2(dec(c.interesGracia.toString())),
         capitalFinanciado: m2(dec(c.capitalFinanciado.toString())),
-        periodoCuota: c.periodoCuota,
+        diasCuota: c.diasCuota,
         temPct: dec(c.tem.toString()).times(100).toFixed(7),
         teaPct: c.tea.toString(),
         cuotaRegular: m2(dec(c.cuotaRegular.toString())),
@@ -158,7 +159,7 @@ export class CronogramaService {
       await tx.$queryRaw`SELECT id FROM compra WHERE id = ${compraId} AND tienda_id = ${tiendaId} FOR UPDATE`;
       const c = await tx.compra.findFirst({
         where: { id: compraId, tiendaId },
-        include: { cliente: true, cuotas: { orderBy: { numero: 'asc' } } },
+        include: { cliente: true, tienda: true, cuotas: { orderBy: { numero: 'asc' } } },
       });
       if (!c) throw new NotFoundException('Compra no encontrada');
       const motivo = this.motivoNoEditable(c);
@@ -216,8 +217,8 @@ export class CronogramaService {
       [{ vencimiento: venc, interes: dec(cuota.interes.toString()), amortizacion: dec(cuota.amortizacion.toString()) }],
       venc,
       real,
-      c.cliente.tasaMora.toString(),
-      c.cliente.periodoTasaMora,
+      c.tienda.teaMora.toString(),
+      'ANUAL',
       diasMora,
     );
     return { cuota, r, real, venc };
@@ -257,7 +258,7 @@ export class CronogramaService {
         await tx.$queryRaw`SELECT id FROM compra WHERE id = ${compraId} AND tienda_id = ${tiendaId} FOR UPDATE`;
         const c = await tx.compra.findFirst({
           where: { id: compraId, tiendaId },
-          include: { cliente: true, cuotas: { orderBy: { numero: 'asc' }, include: { pago: true } } },
+          include: { cliente: true, tienda: true, cuotas: { orderBy: { numero: 'asc' }, include: { pago: true } } },
         });
         if (!c) throw new NotFoundException('Compra no encontrada');
         const { cuota, r, real } = this.calcularProxima(c as any, d.diasMora, d.fechaPagoReal);

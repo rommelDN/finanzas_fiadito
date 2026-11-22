@@ -65,3 +65,13 @@ export const cuerpoCompra = (clienteId: string, fechaHora: string, items: [strin
 });
 
 export const CR1: [string, number][] = [['P001', 2], ['P002', 2], ['P003', 6], ['P004', 4], ['P005', 2], ['P006', 1]];
+
+/**
+ * Tasas de la tienda: las del seed (TEA 22 % / mora 44 %) o las equivalentes a las de Rosa en la sección 8
+ * (6.1363551 % bimestral = TEA 42.9502815 %; mora 6.1208 % semestral = TEA 12.6162419 %). Se escriben directo en la BD
+ * para reproducir los números de la sección 8 (la API exige que la mora supere a la TEA).
+ */
+export async function fijarTasas(modo: 'seccion8' | 'seed') {
+  const data = modo === 'seccion8' ? { teaInteres: '42.9502815', teaMora: '12.6162419' } : { teaInteres: '22', teaMora: '44' };
+  await db.tienda.updateMany({ where: { ruc: '20100000001' }, data });
+}
