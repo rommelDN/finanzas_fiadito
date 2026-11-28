@@ -8,7 +8,7 @@ export const LIMITE_MAXIMO_CREDITO = 250;
 /** Plazo total máximo de un plan de pagos: 4 meses de 30 días. */
 export const PLAZO_MAX_DIAS = 120;
 /** Días entre cuotas que se pueden elegir. */
-export const DIAS_CUOTA = [7, 14, 21, 30] as const;
+export const DIAS_CUOTA = [7] as const;
 /** El número de cuotas es el que haga falta: de 1 hasta las que caben en el plazo (con la cuota más corta). */
 export const MAX_CUOTAS = Math.floor(PLAZO_MAX_DIAS / Math.min(...DIAS_CUOTA));
 export const MIN_CUOTAS = 1;

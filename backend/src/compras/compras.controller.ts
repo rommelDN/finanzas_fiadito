@@ -54,7 +54,7 @@ class CompraDto {
   @IsInt() @Min(MIN_CUOTAS) @Max(MAX_CUOTAS)
   nCuotas: number;
 
-  /** Días entre cuotas: 7, 14, 21 o 30. La tasa diaria se lleva a ese plazo. */
+  /** Días entre cuotas: solo 7. La tasa diaria se lleva a ese plazo. */
   @IsOptional() @IsInt() @IsIn(DIAS_CUOTA as unknown as number[])
   diasCuota?: number;
 

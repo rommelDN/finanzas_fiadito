@@ -142,7 +142,7 @@ export function Tabla({ children }: { children: ReactNode }) {
 
 
 /** Días entre cuotas que se pueden elegir y plazo total máximo del plan de pagos. */
-export const DIAS_CUOTA = [7, 14, 21, 30];
+export const DIAS_CUOTA = [7];
 export const PLAZO_MAX_DIAS = 120;
 export const maxCuotasPorPlazo = (dias: number) => Math.floor(PLAZO_MAX_DIAS / dias);
 /** Nombre de la tasa efectiva que se aplica a cada cuota (ej. "TE 14 días"). */

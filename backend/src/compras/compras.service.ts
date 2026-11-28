@@ -56,7 +56,7 @@ export class ComprasService {
     const tienda = await db.tienda.findUnique({ where: { id: tiendaId } });
     if (tienda?.estado !== 'ACTIVA') errores.push('La tienda está dada de baja: no se permiten compras nuevas');
 
-    const diasCuota = d.diasCuota ?? 30;
+    const diasCuota = d.diasCuota ?? 7;
     const cuotasGracia = d.cuotasGracia ?? 0;
     const graciaValida = Number.isInteger(cuotasGracia) && cuotasGracia >= 0 && cuotasGracia <= MAX_CUOTAS_GRACIA && cuotasGracia < Math.max(d.nCuotas, 1);
     if (!graciaValida) errores.push(`Las cuotas de gracia deben ser un entero entre 0 y ${Math.min(MAX_CUOTAS_GRACIA, Math.max(d.nCuotas, 1) - 1)}`);
@@ -79,9 +79,9 @@ export class ComprasService {
     }
     const completos = codigos.every((c) => porCodigo.has(c));
 
-    // Plan de pagos: días entre cuotas (7, 14, 21 o 30) y las cuotas que se necesiten, sin pasar de 120 días en total.
+    // Plan de pagos: cuotas cada 7 días y las cuotas que se necesiten, sin pasar de 120 días en total.
     if (!(DIAS_CUOTA as readonly number[]).includes(diasCuota)) errores.push(`Los días entre cuotas deben ser ${DIAS_CUOTA.join(', ')}`);
-    const maxCuotas = maxCuotasPorPlazo((DIAS_CUOTA as readonly number[]).includes(diasCuota) ? diasCuota : 30);
+    const maxCuotas = maxCuotasPorPlazo((DIAS_CUOTA as readonly number[]).includes(diasCuota) ? diasCuota : 7);
     if (!Number.isInteger(d.nCuotas) || d.nCuotas < MIN_CUOTAS || d.nCuotas > maxCuotas) {
       errores.push(`Con cuotas cada ${diasCuota} días el plan admite de ${MIN_CUOTAS} a ${maxCuotas} cuotas (plazo máximo ${PLAZO_MAX_DIAS} días)`);
     }
@@ -188,7 +188,7 @@ export class ComprasService {
           fechaHora: new Date(`${ev.fechaHora.slice(0, 10)}T${ev.fechaHora.slice(11, 16)}:00Z`),
           capitalInicial: m2(c.capitalInicial),
           nCuotas: d.nCuotas,
-          diasCuota: d.diasCuota ?? 30,
+          diasCuota: d.diasCuota ?? 7,
           cuotasGracia: c.cuotasGracia,
           interesGracia: m2(c.interesGracia),
           capitalFinanciado: m2(c.capitalFinanciado),

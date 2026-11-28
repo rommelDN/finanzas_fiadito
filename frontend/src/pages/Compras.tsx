@@ -68,7 +68,7 @@ function NuevaCompra({ onListo, onCancelar }: { onListo: (id: string) => void; o
   const [items, setItems] = useState<ItemForm[]>([{ codigo: '', cantidad: '1' }]);
   const [nCuotas, setNCuotas] = useState('4');
   const [cuotasGracia, setCuotasGracia] = useState('0');
-  const [diasCuota, setDiasCuota] = useState('30');
+  const [diasCuota, setDiasCuota] = useState('7');
   const [sim, setSim] = useState<Simulacion | null>(null);
   const [errSim, setErrSim] = useState<string | null>(null);
   const [errReg, setErrReg] = useState<string | null>(null);
@@ -126,7 +126,7 @@ function NuevaCompra({ onListo, onCancelar }: { onListo: (id: string) => void; o
           <Campo label="Fecha y hora de la compra" ayuda="Momento de la compra (hora de Lima). Desde esta fecha se cuentan los días de cada cuota.">
             <input type="datetime-local" value={fechaHora} onChange={(e) => setFechaHora(e.target.value)} required />
           </Campo>
-          <Campo label="Días entre cuotas" ayuda="Cada cuántos días vence una cuota: 7, 14, 21 o 30. La TEA de la tienda se convierte a la tasa efectiva de ese plazo (tasa diaria llevada a esos días)." ancho={170}>
+          <Campo label="Días entre cuotas" ayuda="Cada cuota vence cada 7 días. La TEA de la tienda se convierte a la tasa efectiva de ese plazo (tasa diaria llevada a esos días)." ancho={170}>
             <select value={diasCuota} onChange={(e) => cambiarDias(e.target.value)}>
               {DIAS_CUOTA.map((d) => <option key={d} value={d}>Cada {d} días</option>)}
             </select>
